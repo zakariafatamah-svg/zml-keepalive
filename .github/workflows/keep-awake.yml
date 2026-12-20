@@ -1,0 +1,43 @@
+name: keep-awake
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wake the platform and confirm the database
+        run: |
+          URL="https://zml-exam.onrender.com/health"
+          for i in 1 2 3 4 5 6; do
+            CODE=$(curl -s -o /tmp/out.txt -w "%{http_code}" --max-time 60 "$URL" || echo 000)
+            echo "attempt $i -> HTTP $CODE"
+            cat /tmp/out.txt || true
+            echo
+            if [ "$CODE" = "200" ]; then
+              echo "platform awake and healthy"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "still not healthy after retries"
+          exit 1
+
+      - name: Keep the schedule alive
+        if: always()
+        run: |
+          git clone --depth 1 --branch main https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git repo || true
+          cd repo || exit 0
+          date -u > .last_check
+          git config user.name "zml-keepalive"
+          git config user.email "keepalive@users.noreply.github.com"
+          git add .last_check
+          git commit -m "keep-alive check $(date -u +%Y-%m-%dT%H:%MZ)" || exit 0
+          git push || true
